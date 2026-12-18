@@ -88,20 +88,35 @@ def cookies_text_ok(text: str) -> bool:
     return re.match(r"#( Netscape)? HTTP Cookie File", text.lstrip("﻿")) is not None
 
 
+def _youtube_js_runtimes() -> dict[str, dict[str, str]]:
+    """JS runtimes available for YouTube player challenge solving."""
+    from core.binaries import quickjs
+
+    qjs = quickjs()
+    runtimes: dict[str, dict[str, str]] = {
+        "quickjs": {"path": qjs} if Path(qjs).is_file() else {},
+    }
+    node = shutil.which("node")
+    if node:
+        runtimes["node"] = {"path": node}
+    return runtimes
+
+
+def _with_js_runtimes(opts: dict) -> dict:
+    if "js_runtimes" in opts:
+        return opts
+    return {**opts, "js_runtimes": _youtube_js_runtimes()}
+
+
 @contextmanager
 def _signed_in(opts: dict):
     """`opts` asking as the person signed in to YouTube: Firefox's cookies, or
     a copy of their cookies.txt (yt-dlp writes its cookie jar back to the file
     it was given, which would rewrite the person's own, or fail on a read-only
-    one). Signed in, YouTube's players need their JavaScript run, so yt-dlp is
-    pointed at the bundled QuickJS (core.binaries.quickjs); no other request
-    runs any. A cookies file that is gone is a download error, said as such."""
+    one). A cookies file that is gone is a download error, said as such."""
     import yt_dlp
 
-    from core.binaries import quickjs
-
-    qjs = quickjs()
-    signed = {**opts, "js_runtimes": {"quickjs": {"path": qjs} if Path(qjs).is_file() else {}}}
+    signed = _with_js_runtimes(opts)
     if _cookies == "firefox":
         yield {**signed, "cookiesfrombrowser": ("firefox",)}
         return
@@ -141,6 +156,9 @@ def extract_info(url: str, opts: dict, *, download: bool = False, process: bool 
     def ask(options: dict):
         with yt_dlp.YoutubeDL(options) as ydl:
             return ydl.extract_info(url, **how)
+
+    if _YOUTUBE.search(url):
+        opts = _with_js_runtimes(opts)
 
     if "source_address" in opts or not _YOUTUBE.search(url):
         return ask(opts)        # an address the caller chose, or not YouTube: as it always was
